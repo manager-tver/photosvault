@@ -1,0 +1,40 @@
+name: vault-cleanup
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Удалить истекшие фото
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="${{ github.repository }}"
+          THRESHOLD=$(( $(date +%s) - 86400 ))
+          echo "threshold: $THRESHOLD"
+          shopt -s nullglob
+          for userdir in vault/*/; do
+            user="$(basename "$userdir")"
+            echo "--- пользователь: $user ---"
+            for f in "$userdir"*.jpg; do
+              [ -e "$f" ] || continue
+              fname="$(basename "$f")"
+              sec="${fname%%_*}"
+              [[ "$sec" =~ ^[0-9]+$ ]] || continue
+              if [ "$sec" -lt "$THRESHOLD" ]; then
+                sha="$(gh api "repos/$REPO/contents/$f" --jq .sha 2>/dev/null)"
+                if [ -n "$sha" ]; then
+                  echo "Удаляем истекшее: $f"
+                  gh api -X DELETE "repos/$REPO/contents/$f" \
+                    -f "message=vault cleanup: истекшее фото" -f "sha=$sha" \
+                    >/dev/null && echo "  удалено" || echo "  ошибка"
+                fi
+              fi
+            done
+          done
+          echo "Очистка завершена."
